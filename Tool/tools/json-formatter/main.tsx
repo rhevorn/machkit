@@ -20,6 +20,7 @@ import {
   byteSize,
   escapeJSONText,
   formatJSON,
+  isSmartQuoteDelimiter,
   minifyJSON,
   parseJSON,
   queryPath,
@@ -50,6 +51,22 @@ type AnalysisState = {
 };
 
 const jsonLanguage = json();
+
+// WebKit may deliver a smart quote even with autocorrect off. Preserve literal
+// punctuation in strings and leave paste, composition and bulk edits alone.
+const jsonQuoteInput = EditorView.inputHandler.of((view, from, to, input) => {
+  if ((input !== "“" && input !== "”") || view.compositionStarted || from !== to) return false;
+  const line = view.state.doc.lineAt(from);
+  if (!isSmartQuoteDelimiter(line.text, from - line.from, input)) return false;
+
+  view.dispatch({
+    changes: { from, insert: '"' },
+    selection: { anchor: from + 1 },
+    userEvent: "input.type",
+    scrollIntoView: true,
+  });
+  return true;
+});
 
 /** Stop trackpad rubber-banding at the editor scroll edges. */
 const disableScrollerOverscroll = ViewPlugin.fromClass(
@@ -245,11 +262,11 @@ function HorizontalSplit({
     <div ref={containerRef} className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div
         className="flex min-h-0 min-w-0 flex-col overflow-hidden"
-        style={{ flex: `0 0 ${leftRatio * 100}%` }}
+        style={{ flex: right ? `0 0 ${leftRatio * 100}%` : "1" }}
       >
         {left}
       </div>
-      <div
+      {right && <div
         role="separator"
         aria-orientation="vertical"
         aria-label={label}
@@ -287,8 +304,8 @@ function HorizontalSplit({
         }}
       >
         <div className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-accent group-focus-visible:bg-accent group-active:bg-accent" />
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{right}</div>
+      </div>}
+      {right && <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">{right}</div>}
     </div>
   );
 }
@@ -325,6 +342,7 @@ function JsonFormatter() {
   const editorExtensions = useMemo(
     () => [
       jsonLanguage,
+      jsonQuoteInput,
       disableScrollerOverscroll,
       syncContentMinWidth,
       fillPathOnLineClick((nextPath) => applyPathRef.current(nextPath)),
@@ -436,8 +454,7 @@ function JsonFormatter() {
     return () => window.clearTimeout(timer);
   }, [source, path]);
 
-  // Keep last parse while source is re-analyzing; path queries update sync so the
-  // split pane does not collapse/remount on every line click.
+  // Keep the last parse until the worker responds and update path queries on click.
   const isSourceAnalyzing = analysis.source !== source;
   const parsed = analysis.parsed;
   const pathQuery = useMemo(() => {
@@ -775,11 +792,7 @@ function JsonFormatter() {
         </div>
 
         <div className="json-workspace machkit-panel flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {showResults ? (
-            <HorizontalSplit label={text.splitResize} left={editorPane} right={resultsPane} />
-          ) : (
-            editorPane
-          )}
+          <HorizontalSplit label={text.splitResize} left={editorPane} right={showResults ? resultsPane : null} />
         </div>
       </ToolContent>
     </ToolPage>

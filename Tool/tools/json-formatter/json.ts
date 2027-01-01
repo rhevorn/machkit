@@ -23,6 +23,30 @@ type PathToken =
   | { type: "wildcard" }
   | { type: "descent"; name: string };
 
+// JSON strings cannot span physical lines. The current line is enough to
+// distinguish an unfinished delimiter from punctuation inside a quoted value.
+export function isSmartQuoteDelimiter(line: string, offset: number, quote: string): boolean {
+  if (quote !== "“" && quote !== "”") return false;
+  let inString = false;
+  for (let i = 0; i < offset; i++) {
+    if (inString && line[i] === "\\") {
+      if (++i === offset) return false;
+    } else if (line[i] === '"') {
+      inString = !inString;
+    }
+  }
+  if (!inString) {
+    const previous = line.slice(0, offset).trimEnd().at(-1);
+    return !previous || "{[:,".includes(previous);
+  }
+  if (quote !== "”") return false;
+  for (let i = offset; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === '"') return false;
+  }
+  return true;
+}
+
 function looksLikeJSON(text: unknown): boolean {
   const value = String(text ?? "").trim();
   if (!value) return false;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   byteSize,
   formatJSON,
+  isSmartQuoteDelimiter,
   minifyJSON,
   parseJSON,
   pathAtOffset,
@@ -28,6 +29,20 @@ test("parses valid JSON and reports empty or invalid input", () => {
   assert.equal(parseJSON('{"a":1}').ok, true);
   assert.equal(parseJSON("").error, "empty");
   assert.equal(parseJSON("{").ok, false);
+});
+
+test("recognizes typed smart delimiters without rewriting quoted or escaped text", () => {
+  for (const prefix of ["", "  ", "{ ", '  "key": ', "[", '  "a": 1, ']) {
+    assert.equal(isSmartQuoteDelimiter(prefix, prefix.length, "“"), true);
+  }
+  const unfinished = '  "key": "a \\"quoted\\" value';
+  assert.equal(isSmartQuoteDelimiter(unfinished, unfinished.length, "”"), true);
+  assert.equal(isSmartQuoteDelimiter(unfinished + '"', unfinished.length, "”"), false);
+  assert.equal(isSmartQuoteDelimiter('{"text": "a, b"}', 13, "“"), false);
+  assert.equal(isSmartQuoteDelimiter('{"text": "a, b"}', 13, "”"), false);
+  assert.equal(isSmartQuoteDelimiter('{"text": "a\\', 12, "”"), false);
+  assert.equal(isSmartQuoteDelimiter("", 0, "“key”"), false);
+  assert.equal(parseJSON('{“key”: 1}').ok, false);
 });
 
 test("unwraps outer escaped JSON string layers", () => {
